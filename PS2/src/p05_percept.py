@@ -5,6 +5,10 @@ import numpy as np
 
 import util
 
+def h_theta(theta, x):
+    z = theta.T @ x
+    g = sign(z) # g(z) = sign(z)
+    return g
 
 def initial_state():
     """Return the initial state for the perceptron.
@@ -16,6 +20,10 @@ def initial_state():
     """
 
     # *** START CODE HERE ***
+    # [x_1, x_2]
+    # we don't need to worry about intercept i.e. third parameter 1
+    w = np.zeros(2, dtype=float)
+    return w
     # *** END CODE HERE ***
 
 
@@ -33,6 +41,11 @@ def predict(state, kernel, x_i):
         Returns the prediction (i.e 0 or 1)
     """
     # *** START CODE HERE ***
+    # h_theta(x_i) = g(theta^T phi(x_i))
+    # state is theta
+    # kernel() is phi()
+    prediction = h_theta(state, kernel(x_i))
+    return prediction
     # *** END CODE HERE ***
 
 
@@ -47,6 +60,22 @@ def update_state(state, kernel, learning_rate, x_i, y_i):
         y_i: A 0 or 1 indicating the label for a single instance
     """
     # *** START CODE HERE ***
+    old_state = state
+    epoch = 1 
+
+    while True:
+        if epoch > 100:
+            print(f"Epochs completed: {epoch-1}")
+            return
+        
+        y_minus_h = y_i - h_theta(state, x_i)
+        state = state + (learning_rate * y_minus_h * x_i )
+
+        if np.linalg.norm(state - old_state) < 1e-5:
+            print(f"Convergence at epoch: {epoch}")
+            return
+        
+        epoch += 1
     # *** END CODE HERE ***
 
 

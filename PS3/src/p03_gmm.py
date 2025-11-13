@@ -28,10 +28,38 @@ def main(is_semi_supervised, trial_num):
     # *** START CODE HERE ***
     # (1) Initialize mu and sigma by splitting the m data points uniformly at random
     # into K groups, then calculating the sample mean and covariance for each group
+    m, n = x.shape
+
+    indecies = np.random.permutation(m)
+    groups = np.array_split(indecies, K)
+
+    mu = np.zeros((K, n), dtype=float)
+    sigma = np.zeros((K, n, n), dtype=float)
+    reg = 1e-6 # regularization constant
+
+    for j in range(K):
+        index_j = groups[j]
+        if index_j.size == 0:
+            # fallback: random point
+            mu[j] = x[np.random.choice(m)].copy()
+            sigma[j] = np.eye(n) * (1.0 + reg)
+        else:
+            X_j = x[index_j]
+            mu_j = X_j.mean(axis=0)
+            X_c = X_j - mu_j
+            cov_j = (X_c.T @ X_c) / X_j.shape[0]   # ML estimate
+            cov_j += np.eye(n) * reg
+            mu[j] = mu_j
+            sigma[j] = cov_j
+
     # (2) Initialize phi to place equal probability on each Gaussian
     # phi should be a numpy array of shape (K,)
+    phi = np.ones(K, dtype=float) / K  # shape (K,)
+
     # (3) Initialize the w values to place equal probability on each Gaussian
     # w should be a numpy array of shape (m, K)
+    w = np.ones((m, K), dtype=float) / K  # shape (m, K)
+
     # *** END CODE HERE ***
 
     if is_semi_supervised:
@@ -77,6 +105,7 @@ def run_em(x, w, phi, mu, sigma):
         pass  # Just a placeholder for the starter code
         # *** START CODE HERE
         # (1) E-step: Update your estimates in w
+        w[]
         # (2) M-step: Update the model parameters phi, mu, and sigma
         # (3) Compute the log-likelihood of the data to check for convergence.
         # By log-likelihood, we mean `ll = sum_x[log(sum_z[p(x|z) * p(z)])]`.

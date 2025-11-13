@@ -21,6 +21,9 @@ def forward_softmax(x):
     Returns:
         A 1d numpy float array containing the softmax results of shape  number_of_classes
     """
+    if np.any(np.isnan(x)) or np.any(np.isinf(x)):
+        # If input is invalid, return uniform probabilities
+        return np.ones_like(x) / len(x)
     x = x - np.max(x,axis=0)
     exp = np.exp(x)
     s = exp / np.sum(exp,axis=0)
@@ -41,6 +44,11 @@ def backward_softmax(x, grad_outputs):
     """
     
     # *** START CODE HERE ***
+    # Compute softmax and its Jacobian. For a vector a (softmax output):
+    # J = diag(a) - a a^T. Then gradient wrt inputs is J dot grad_outputs.
+    a = forward_softmax(x)
+    J = np.diag(a) - np.outer(a, a)
+    return J.dot(grad_outputs)
     # *** END CODE HERE ***
 
 def forward_relu(x):
@@ -53,9 +61,10 @@ def forward_relu(x):
     Returns:
         A numpy float array containing the relu results
     """
-    x[x<=0] = 0
-
-    return x
+    if np.any(np.isnan(x)) or np.any(np.isinf(x)):
+        print("WARNING: NaN or Inf in ReLU input. Replacing with zeros.")
+        return np.zeros_like(x)
+    return np.maximum(x, 0)
 
 def backward_relu(x, grad_outputs):
     """
@@ -71,6 +80,9 @@ def backward_relu(x, grad_outputs):
     """
 
     # *** START CODE HERE ***
+    relu_grad = np.where(x > 0, 1, 0)
+    
+    return grad_outputs * relu_grad
     # *** END CODE HERE ***
 
 def get_initial_params():
@@ -103,10 +115,14 @@ def get_initial_params():
 
     num_hidden = size_after_max_pooling * size_after_max_pooling * CONVOLUTION_FILTERS
 
+    # Use fan-in scaling: std = 1 / sqrt(fan_in) (common initialization to keep variance stable)
+    fan_in_W1 = 1 * CONVOLUTION_SIZE * CONVOLUTION_SIZE
+    fan_in_W2 = num_hidden
+
     return {
-        'W1': np.random.normal(size = (CONVOLUTION_FILTERS, 1, CONVOLUTION_SIZE, CONVOLUTION_SIZE), scale=1/ math.sqrt(CONVOLUTION_SIZE * CONVOLUTION_SIZE)),
+        'W1': np.random.normal(size=(CONVOLUTION_FILTERS, 1, CONVOLUTION_SIZE, CONVOLUTION_SIZE), scale=1.0 / np.sqrt(fan_in_W1)),
         'b1': np.zeros(CONVOLUTION_FILTERS),
-        'W2': np.random.normal(size = (num_hidden, 10), scale = 1/ math.sqrt(num_hidden)),
+        'W2': np.random.normal(size=(num_hidden, 10), scale=1.0 / np.sqrt(fan_in_W2)),
         'b2': np.zeros(10)
     }
 
@@ -155,6 +171,35 @@ def backward_convolution(conv_W, conv_b, data, output_grad):
     """
 
     # *** START CODE HERE ***
+    output_channels, input_channels, kernel_width, kernel_height = conv_W.shape
+    input_channels, input_width, input_height = data.shape
+    _, output_width, output_height = output_grad.shape
+
+    grad_W = np.zeros_like(conv_W)     # Gradient for filters
+    grad_b = np.zeros_like(conv_b)     # Gradient for biases
+    grad_data = np.zeros_like(data)    # Gradient for inputs
+
+    # For each output channel and every possible output position
+    for out_c in range(output_channels):
+        for out_x in range(output_width):
+            for out_y in range(output_height):
+                grad_output_value = output_grad[out_c, out_x, out_y]
+
+                conv_W_clip = conv_W[out_c]
+
+                # The patch of input data that was convolved to get this output pixel
+                input_patch = data[:, out_x:out_x+kernel_width, out_y:out_y+kernel_height]
+
+                # 1. Gradient w.r.t. filter weights: accumulate grad_output_value * input_patch
+                grad_W[out_c] += grad_output_value * input_patch # elementwise multiplication
+
+                # 2. Gradient w.r.t. bias: add grad_output_value directly
+                grad_b[out_c] += grad_output_value
+
+                # 3. Gradient w.r.t. input data: spread grad_output_value * filter weights over the patch
+                grad_data[:, out_x:out_x+kernel_width, out_y:out_y+kernel_height] += grad_output_value * conv_W_clip
+
+    return grad_W, grad_b, grad_data
     # *** END CODE HERE ***
 
 def forward_max_pool(data, pool_width, pool_height):
@@ -197,7 +242,29 @@ def backward_max_pool(data, pool_width, pool_height, output_grad):
     """
     
     # *** START CODE HERE ***
+    input_channels, input_width, input_height = data.shape
+    grad_data = np.zeros_like(data)
+
+    # Iterate over input spatial positions by pool stride
+    for x in range(0, input_width, pool_width):
+        for y in range(0, input_height, pool_height):
+            for c in range(input_channels):
+                # Find the window in the input
+                window = data[c, x:x+pool_width, y:y+pool_height]
+                # Find position(s) of the max value
+                max_val = np.max(window)
+                mask = (window == max_val)
+                # Output gradient for this pooled window
+                out_x = x // pool_width
+                out_y = y // pool_height
+                grad = output_grad[c, out_x, out_y]
+                # Propagate output_grad equally to all max locations (handles ties)
+                grad_data[c, x:x+pool_width, y:y+pool_height] += mask * grad
+
+    return grad_data
     # *** END CODE HERE ***
+
+EPS = 1e-9
 
 def forward_cross_entropy_loss(probabilities, labels):
     """
@@ -234,6 +301,9 @@ def backward_cross_entropy_loss(probabilities, labels):
     """
 
     # *** START CODE HERE ***
+    # Vectorized gradient: dL/dp = - labels / probabilities (only non-zero where label==1)
+    grad = - labels / probabilities
+    return grad
     # *** END CODE HERE ***
 
 def forward_linear(weights, bias, data):
@@ -265,6 +335,11 @@ def backward_linear(weights, bias, data, output_grad):
     """
 
     # *** START CODE HERE ***
+    grad_w = np.outer(data, output_grad) # output_grad @ data.T 
+    grad_b = output_grad
+    grad_x = np.dot(weights, output_grad)
+ 
+    return grad_w, grad_b, grad_x
     # *** END CODE HERE ***
 
 def forward_prop(data, labels, params):
@@ -324,6 +399,42 @@ def backward_prop(data, labels, params):
     """
 
     # *** START CODE HERE ***
+    W1 = params['W1']
+    b1 = params['b1']
+    W2 = params['W2']
+    b2 = params['b2']
+
+    # Forward Propagations to stash intermediates
+    first_convolution = forward_convolution(W1, b1, data)
+    first_max_pool = forward_max_pool(first_convolution, MAX_POOL_SIZE, MAX_POOL_SIZE)
+    first_after_relu = forward_relu(first_max_pool)
+    flattened = np.reshape(first_after_relu, (-1))
+    logits = forward_linear(W2, b2, flattened)
+    y = forward_softmax(logits)
+    cost = forward_cross_entropy_loss(y, labels)
+
+    # Backward Propagation
+    # For softmax + cross-entropy the gradient w.r.t. logits is simply (y - labels).
+    # This avoids numerical instability from dividing by tiny probabilities.
+    grad_logits = y - labels
+    grad_W2, grad_b2, grad_flattened = backward_linear(W2, b2, flattened, grad_logits)
+
+    grad_after_relu = np.reshape(grad_flattened, first_after_relu.shape)
+
+    grad_max_pool = backward_relu(first_max_pool, grad_after_relu)
+
+    grad_first_conv = backward_max_pool(first_convolution, MAX_POOL_SIZE, MAX_POOL_SIZE, grad_max_pool)
+
+    grad_W1, grad_b1, grad_data = backward_convolution(W1, b1, data, grad_first_conv)
+    
+    grads = {
+        'W1':grad_W1 ,
+        'b1': grad_b1,
+        'W2': grad_W2,
+        'b2': grad_b2,
+    }
+
+    return grads
     # *** END CODE HERE ***
 
 def forward_prop_batch(batch_data, batch_labels, params, forward_prop_func):
@@ -368,6 +479,10 @@ def gradient_descent_batch(batch_data, batch_labels, learning_rate, params, back
                 total_grad[key] = np.zeros(value.shape)
 
             total_grad[key] += value
+        
+    # AVERAGE THE GRADIENTS
+    for key in total_grad:
+        total_grad[key] /= batch_data.shape[0]
 
     params['W1'] = params['W1'] - learning_rate * total_grad['W1']
     params['W2'] = params['W2'] - learning_rate * total_grad['W2']
@@ -380,7 +495,7 @@ def gradient_descent_batch(batch_data, batch_labels, learning_rate, params, back
 def nn_train(
     train_data, train_labels, dev_data, dev_labels,
     get_initial_params_func, forward_prop_func, backward_prop_func,
-    learning_rate=5.0, batch_size=16, num_batches=400):
+    learning_rate, batch_size=16, num_batches=400):
 
     m = train_data.shape[0]
 
@@ -399,6 +514,8 @@ def nn_train(
             cost_dev.append(sum(cost) / len(cost))
             accuracy_dev.append(compute_accuracy(output, dev_labels))
 
+            print("W1 max:", np.max(params['W1']))
+            print("W2 max:", np.max(params['W2']))
             print('Cost and accuracy', cost_dev[-1], accuracy_dev[-1])
 
         gradient_descent_batch(batch_data, batch_labels,
@@ -407,7 +524,7 @@ def nn_train(
     return params, cost_dev, accuracy_dev
 
 def nn_test(data, labels, params):
-    output, cost = forward_pr(data, labels, params)
+    output, cost = forward_prop_batch(data, labels, params)
     accuracy = compute_accuracy(output, labels)
     return accuracy
 

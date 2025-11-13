@@ -21,6 +21,9 @@ def get_words(message):
     """
 
     # *** START CODE HERE ***
+    words = message.split()
+    words_lower_case = [w.lower() for w in words]
+    return words_lower_case
     # *** END CODE HERE ***
 
 
@@ -41,6 +44,26 @@ def create_dictionary(messages):
     """
 
     # *** START CODE HERE ***
+    word_dictionary = dict()
+    
+    for message in messages:
+        words = get_words(message)
+        for word in words:
+            if word not in word_dictionary:
+                word_dictionary[word] = 1
+            else: 
+                word_dictionary[word] += 1
+
+    final_dictionary = dict()
+    index = 0
+
+    for word in word_dictionary:
+        occurence = word_dictionary[word]
+        if occurence >= 5: # keep words occuring atleast 5 times
+            final_dictionary[word] = index
+            index += 1
+
+    return final_dictionary
     # *** END CODE HERE ***
 
 
@@ -62,6 +85,18 @@ def transform_text(messages, word_dictionary):
         A numpy array marking the words present in each message.
     """
     # *** START CODE HERE ***
+    m = len(messages)
+    n = len(word_dictionary)
+    text_matrix = np.zeros((m,n), dtype=int)
+
+    for i, message in enumerate(messages):
+        words = get_words(message)
+        for word in words:
+            if word in word_dictionary:
+                j_idx = word_dictionary[word]
+                text_matrix[i][j_idx] += 1
+
+    return text_matrix
     # *** END CODE HERE ***
 
 
@@ -82,6 +117,13 @@ def fit_naive_bayes_model(matrix, labels):
     """
 
     # *** START CODE HERE ***
+    phi_y = np.mean(labels==1, axis=0)
+    k = matrix.shape[1] # k = number of features
+
+    phi_j_y1 = (np.sum(matrix[labels == 1], axis=0) + 1) / (np.sum(labels == 1) + k)
+    phi_j_y0 = (np.sum(matrix[labels == 0], axis=0) + 1) / (np.sum(labels == 0) + k)
+    
+    return phi_y, phi_j_y1, phi_j_y0
     # *** END CODE HERE ***
 
 
@@ -98,6 +140,23 @@ def predict_from_naive_bayes_model(model, matrix):
     Returns: A numpy array containg the predictions from the model
     """
     # *** START CODE HERE ***
+    phi_y, phi_j_y1, phi_j_y0 = model
+
+    # Log-likelihood for each feature given y=1
+    log_p_xj_y1 = (matrix * np.log(phi_j_y1)) + (1-matrix)*np.log(1-phi_j_y1)
+    # Log-likelihood for each feature given y=0
+    log_p_xj_y0 = (matrix * np.log(phi_j_y0)) + (1-matrix)*np.log(1-phi_j_y0)
+
+    # Log-likelihood for all features
+    log_p_x_y1 = np.sum(log_p_xj_y1, axis=1)
+    log_p_x_y0 = np.sum(log_p_xj_y0, axis=1)
+
+    spam_score = log_p_x_y1 + np.log(phi_y)
+    not_spam_score = log_p_x_y0 + np.log(1-phi_y)
+
+    # Prediction: P(y=1 | x), SPAM or not?
+    prediction = (spam_score > not_spam_score).astype(int)
+    return prediction
     # *** END CODE HERE ***
 
 
@@ -114,6 +173,19 @@ def get_top_five_naive_bayes_words(model, dictionary):
     Returns: The top five most indicative words in sorted order with the most indicative first
     """
     # *** START CODE HERE ***
+    phi_y, phi_j_y1, phi_j_y0 = model
+
+    metric = np.log(phi_j_y1 / phi_j_y0)
+    top_five_word_indices = np.argsort(metric)[-5:]
+
+    top_five_words_list = list()
+
+    for word in dictionary:
+        index = dictionary[word]
+        if index in top_five_word_indices:
+            top_five_words_list.append(word)
+    
+    return top_five_words_list
     # *** END CODE HERE ***
 
 
@@ -134,6 +206,17 @@ def compute_best_svm_radius(train_matrix, train_labels, val_matrix, val_labels, 
         The best radius which maximizes SVM accuracy.
     """
     # *** START CODE HERE ***
+    best_radius = None
+    best_accuracy = float('-inf')
+
+    for radius in radius_to_consider:
+        prediction = svm.train_and_predict_svm(train_matrix, train_labels, val_matrix, radius)
+        predicted_accuracy = np.mean(prediction == val_labels)
+        print("[SVM] Radius:", radius, "Accuracy:", predicted_accuracy)
+        if predicted_accuracy > best_accuracy:
+            best_accuracy = predicted_accuracy
+            best_radius = radius
+    return best_radius
     # *** END CODE HERE ***
 
 

@@ -42,7 +42,11 @@ def main():
 
     print('\n==== Training model on data set B ====')
     Xb, Yb = util.load_csv('../data/ds1_b.csv', add_intercept=True)
-    logistic_regression(Xb, Yb)
+    # logistic_regression(Xb, Yb)
+    util.plt.plot(Xb[Yb == 1, -2], Xb[Yb == 1, -1], 'bx', linewidth=2)
+    util.plt.plot(Xb[Yb == -1, -2], Xb[Yb == -1, -1], 'go', linewidth=2)
+    util.plt.savefig("new.png")
+    util.plt.show()
 
 
 if __name__ == '__main__':
